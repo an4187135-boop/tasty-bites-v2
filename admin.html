@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tasty Bites | Owner Dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f4f5f7;color:#222}
+header{background:#20242b;color:white;padding:18px 22px;display:flex;justify-content:space-between;align-items:center}
+header h2{margin:0}
+button{border:0;border-radius:8px;padding:11px 16px;background:#e65b20;color:white;font-weight:bold}
+main{max-width:1100px;margin:25px auto;padding:0 15px}
+.card{background:white;padding:20px;border-radius:13px;box-shadow:0 3px 15px #0001;margin-bottom:18px}
+input{width:100%;padding:13px;margin:10px 0;border:1px solid #ccc;border-radius:8px;font-size:16px}
+#login{max-width:400px;margin:70px auto}
+#dashboard{display:none}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:15px}
+.stat strong{display:block;font-size:28px;color:#e65b20;margin-top:8px}
+.menu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:15px}
+.dish{border:1px solid #eee;border-radius:12px;overflow:hidden}
+.dish img{width:100%;height:140px;object-fit:cover;background:#eee}
+.dish-info{padding:12px}
+.dish-info h3{margin:4px 0}
+.muted{color:#777;font-size:14px}
+#message{color:#c0392b}
+</style>
+</head>
+<body>
+
+<header>
+<h2>🍽️ Tasty Bites</h2>
+<button id="logout" style="display:none">LOG OUT</button>
+</header>
+
+<main>
+<section id="login" class="card">
+<h2>Owner Login</h2>
+<p class="muted">Sign in to manage your restaurant.</p>
+<form id="loginForm">
+<input id="email" type="email" placeholder="Owner email" required>
+<input id="password" type="password" placeholder="Password" required>
+<button type="submit">LOGIN</button>
+</form>
+<p id="message"></p>
+</section>
+
+<section id="dashboard">
+<h1>Restaurant Dashboard</h1>
+<p class="muted" id="ownerEmail"></p>
+
+<div class="stats">
+<div class="card stat">Total dishes<strong id="dishCount">0</strong></div>
+<div class="card stat">Categories<strong id="categoryCount">0</strong></div>
+<div class="card stat">Connection<strong id="connection">Checking...</strong></div>
+</div>
+
+<div class="card">
+<h2>Restaurant Menu</h2>
+<p class="muted">Live menu items from your Firebase database.</p>
+<div id="menuList" class="menu-grid">Loading menu...</div>
+</div>
+</section>
+</main>
+
+<script src="firebase-app-compat.js"></script>
+<script src="firebase-auth-compat.js"></script>
+<script src="firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+apiKey: "AIzaSyAHzkeGXCEkgPw2DVrWAlNXiRk45EKakN4",
+authDomain: "tableorder-98703.firebaseapp.com",
+databaseURL: "https://tableorder-98703-default-rtdb.firebaseio.com",
+projectId: "tableorder-98703",
+storageBucket: "tableorder-98703.firebasestorage.app",
+messagingSenderId: "782102319685",
+appId: "1:782102319685:web:6b8443e027fbe023bd092c"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.database();
+const OWNER_UID = "u49y6LQY1kaj9JpYhtLVHPkM2Wz1";
+
+const $ = id => document.getElementById(id);
+
+function showLogin(){
+ $("login").style.display = "block";
+ $("dashboard").style.display = "none";
+ $("logout").style.display = "none";
+}
+
+function showDashboard(user){
+ $("login").style.display = "none";
+ $("dashboard").style.display = "block";
+ $("logout").style.display = "block";
+ $("ownerEmail").textContent = user.email;
+}
+
+auth.onAuthStateChanged(user => {
+ if(user && user.uid === OWNER_UID){
+  showDashboard(user);
+  loadMenu();
+ }else{
+  if(user) auth.signOut();
+  showLogin();
+ }
+});
+
+$("loginForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ $("message").textContent = "Signing in...";
+ try{
+  await auth.signInWithEmailAndPassword(
+   $("email").value.trim(),
+   $("password").value
+  );
+  $("message").textContent = "";
+ }catch(error){
+  $("message").textContent = "Login failed: " + error.message;
+ }
+});
+
+$("logout").addEventListener("click",()=>auth.signOut());
+
+function escapeHTML(value){
+ return String(value ?? "").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ })[c]);
+}
+
+function loadMenu(){
+ $("connection").textContent = "Connecting...";
+ db.ref("menu").on("value",snapshot=>{
+  const data = snapshot.val() || {};
+  const dishes = Object.values(data);
+  const categories = new Set();
+  let html = "";
+
+  dishes.forEach(dish=>{
+   if(!dish || typeof dish !== "object") return;
+
+   const category = dish.category || dish.cat || "Uncategorised";
+   categories.add(category);
+
+   const variants = Array.isArray(dish.variants) ? dish.variants : [];
+   const prices = variants.map(v=>Number(v.price)).filter(Number.isFinite);
+   const price = prices.length ? "₹" + Math.min(...prices) : "Price unavailable";
+
+   html += `
+    <article class="dish">
+     <img src="${escapeHTML(dish.photo || "")}" alt="${escapeHTML(dish.name || "Dish")}" onerror="this.style.display='none'">
+     <div class="dish-info">
+      <h3>${escapeHTML(dish.name || "Unnamed dish")}</h3>
+      <p class="muted">${escapeHTML(category)}</p>
+      <strong>${price}</strong>
+     </div>
+    </article>`;
+  });
+
+  $("dishCount").textContent = dishes.length;
+  $("categoryCount").textContent = categories.size;
+  $("connection").textContent = "Connected";
+  $("menuList").innerHTML = html || "No menu items found.";
+ },error=>{
+  $("connection").textContent = "Error";
+  $("menuList").textContent = "Could not load menu: " + error.message;
+ });
+}
+</script>
+</body>
+</html>

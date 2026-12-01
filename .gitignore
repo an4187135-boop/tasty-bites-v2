@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*backup*
+*.log
+check-temp.js
+firebase-debug.log
+firebase-before-security-backup.json
+service-account*.json
+node_modules/
