@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fine Dine — QR Table Ordering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="customer">
+  <div class="wrap">
+    <header class="top">
+      <div class="brand-group">
+        <div class="brand-mark">FD</div>
+        <div class="brand">
+          <span id="brandName">Fine Dine</span>
+          <small id="subtitle">Curated Dining • Table Ordering</small>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="pill" id="connPill">Connecting…</span>
+      </div>
+    </header>
+
+    <!-- LANDING: TABLE SELECTOR -->
+    <section id="view-landing">
+      <div class="card hero-card">
+        <h1 id="landingTitle">Welcome to Fine Dine</h1>
+        <p class="note" style="margin-top:4px;">Select your table to browse the live menu, customize dishes, track your kitchen status, and earn a free Filter Coffee on every 6th order.</p>
+      </div>
+      <h2 class="section">Select Your Table</h2>
+      <div class="grid-tables" id="tableGrid"></div>
+      <div class="btn-row">
+        <a class="btn green btn-block" href="?table=TAKEAWAY">Order Takeaway (Self Pickup)</a>
+      </div>
+      <footer class="site-footer">
+        <span>No app install required • Instant live menu</span>
+        <a href="admin.html">Staff &amp; Owner Portal →</a>
+      </footer>
+    </section>
+
+    <!-- CUSTOMER TABLE ORDERING -->
+    <section id="view-customer" class="hidden">
+      <div class="card highlight-green" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div>
+          <div class="tname" id="custTableName">Table S1</div>
+          <div class="tsub" id="custTableHint">All rounds from your table combine into one bill</div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+          <span class="chip served" id="custModeChip">Dine-in</span>
+          <a href="index.html" class="note" style="margin:0;font-weight:700;color:var(--orange-700);text-decoration:none;">Change table</a>
+        </div>
+      </div>
+
+      <div id="offerBanner" class="offer-banner hidden"></div>
+      <div id="locBanner" class="loc-banner hidden"></div>
+
+      <div id="trackBox" class="hidden">
+        <h2 class="section">Live Order Status</h2>
+        <div class="card" id="trackCard"></div>
+      </div>
+
+      <div id="myOrderBox" class="hidden">
+        <h2 class="section">Your Table Bill &amp; Summary</h2>
+        <div class="card highlight-orange" id="myOrderCard"></div>
+      </div>
+
+      <h2 class="section">Menu</h2>
+      <div class="search-row">
+        <input class="field" id="menuSearch" type="search" placeholder="Search starters, biryani, dosa, filter coffee…">
+      </div>
+      <div class="seg" id="catTabs"></div>
+      <div class="menu-cards" id="menuList"></div>
+
+      <div id="wifiBox" class="card hidden" style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;">
+        <div>
+          <div class="dish-name">Guest Wi-Fi</div>
+          <div class="tsub" id="wifiText"></div>
+        </div>
+        <button class="btn secondary sm" id="wifiCopy">Copy</button>
+      </div>
+
+      <div id="callSection">
+        <h2 class="section">Call Waiter</h2>
+        <div class="card">
+          <div class="call-grid" id="callGrid"></div>
+          <p class="note">One tap alerts your server immediately (60s cooldown per request).</p>
+        </div>
+      </div>
+
+      <h2 class="section">Filter Coffee Loyalty</h2>
+      <div class="card highlight-green" id="loyaltyBox">
+        <div id="loyaltyLookup">
+          <div class="dish-name">6th Order Free Filter Coffee</div>
+          <p class="note" style="margin-top:4px;margin-bottom:8px;">Enter your mobile number to view your stamps or earn stamps when your bill closes.</p>
+          <div style="display:flex;gap:8px;">
+            <input class="field" id="loyaltyPhoneInput" type="tel" inputmode="numeric" placeholder="10-digit mobile number" style="margin-bottom:0;flex:1;">
+            <button class="btn green" id="loyaltyCheckBtn">Check</button>
+          </div>
+        </div>
+        <div id="loyaltyCard" style="margin-top:10px;"></div>
+      </div>
+
+      <div id="reviewBox" class="hidden">
+        <h2 class="section">Rate Your Dining Experience</h2>
+        <div class="card" id="reviewCard"></div>
+      </div>
+
+      <div id="historyBox" class="hidden">
+        <h2 class="section">My Recent Orders</h2>
+        <div class="card" id="historyCard"></div>
+      </div>
+
+      <footer class="site-footer">
+        <span>Fine Dine • Powered by Live Table Sync</span>
+        <a href="admin.html">Staff Portal</a>
+      </footer>
+    </section>
+  </div>
+
+  <!-- STICKY CART BAR -->
+  <div class="cartbar" id="cartbar">
+    <div class="inner">
+      <div>
+        <div class="total" id="cartTotal">₹0</div>
+        <div class="meta" id="cartMeta">0 items</div>
+      </div>
+      <button class="btn" id="viewCartBtn">View Cart &amp; Order</button>
+    </div>
+  </div>
+
+  <!-- BOTTOM SHEET MODAL -->
+  <div class="sheet-back" id="sheetBack">
+    <div class="sheet" id="sheet"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

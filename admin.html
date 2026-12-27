@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fine Dine — Owner &amp; Kitchen Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="admin">
+  <div class="wrap admin-wrap">
+    <header class="top">
+      <div class="brand-group">
+        <div class="brand-mark">FD</div>
+        <div class="brand">
+          <span id="brandName">Fine Dine</span>
+          <small id="subtitle">Owner, Kitchen &amp; Floor Portal</small>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="pill hidden" id="rolePill">Owner</span>
+        <span class="pill" id="connPill">Connecting…</span>
+      </div>
+    </header>
+
+    <!-- STAFF ROLE PIN LOCK (PIN-ONLY PORTAL ACCESS) -->
+    <section id="view-pin-lock" class="hidden">
+      <div class="card" style="max-width:440px;margin:28px auto;">
+        <div class="tname">Staff PIN Unlock</div>
+        <p class="note" style="margin-bottom:12px;">Pick your role and enter the Staff PIN to open Owner, Kitchen, or Waiter controls.</p>
+        <div class="role-pick" id="rolePick">
+          <button type="button" data-role="owner" class="sel">Owner</button>
+          <button type="button" data-role="kitchen">Kitchen</button>
+          <button type="button" data-role="waiter">Waiter</button>
+        </div>
+        <input class="field" id="pinInput" type="password" inputmode="numeric" placeholder="Enter PIN">
+        <button class="btn green btn-block" id="pinUnlockBtn" type="button">Unlock Screen</button>
+        <p class="note hidden" id="pinErr" style="color:var(--bad);font-weight:700;">Incorrect PIN. Please try again.</p>
+        <div class="site-footer" style="margin-top:16px;">
+          <span>Customer QR Ordering</span>
+          <a href="index.html">Open Customer Menu →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN ADMIN WORKSPACE -->
+    <section id="view-owner" class="hidden">
+      <div class="admin-toolbar">
+        <span class="tsub" style="margin:0;font-weight:700;">Live Kitchen &amp; Table Controls</span>
+        <div class="admin-toolbar-actions">
+          <button id="soundToggleBtn" class="btn secondary sm" type="button">🔔 Sound: On</button>
+          <button id="lockScreenBtn" class="btn secondary sm" type="button">🔒 PIN Lock</button>
+        </div>
+      </div>
+      <div class="tabs" id="ownerTabs">
+        <button id="tabLive" class="active">Live Tables</button>
+        <button id="tabKds">Kitchen</button>
+        <button id="tabFloor">Floor Map</button>
+        <button id="tabMenu">Menu Editor</button>
+        <button id="tabDash">Dashboard</button>
+        <button id="tabBills">Bills</button>
+        <button id="tabQr">QR &amp; Links</button>
+        <button id="tabSettings">Settings</button>
+      </div>
+
+      <div id="ownerLive"></div>
+      <div id="ownerDetail" class="hidden"></div>
+      <div id="ownerKds" class="hidden"></div>
+      <div id="ownerFloor" class="hidden"></div>
+      <div id="ownerMenu" class="hidden"></div>
+      <div id="ownerDash" class="hidden"></div>
+      <div id="ownerBills" class="hidden"></div>
+      <div id="ownerQr" class="hidden"></div>
+      <div id="ownerSettings" class="hidden"></div>
+    </section>
+  </div>
+
+  <!-- BOTTOM SHEET MODAL FOR MENU EDITOR / DIALOGS -->
+  <div class="sheet-back" id="sheetBack">
+    <div class="sheet" id="sheet"></div>
+  </div>
+
+  <div id="printArea"></div>
+  <div class="toast" id="toast"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
