@@ -18,6 +18,14 @@ const FINE_DINE_CONFIG = {
     kitchen: "2222",
     waiter: "3333"
   },
+  defaultGeofence: {
+    enabled: true,
+    lat: 12.448861,
+    lng: 75.940958,
+    address: "Government Engineering College, Madapatna, Mysuru - Madikeri Road, Kushalnagar, Karnataka 571234",
+    radiusKm: 3,
+    allowTakeawayOutside: false
+  },
   firebase: {
     apiKey: "AIzaSyAHzkeGXCEkgPw2DVrWAlNXiRk45EKakN4",
     authDomain: "tableorder-98703.firebaseapp.com",

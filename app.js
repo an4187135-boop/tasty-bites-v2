@@ -487,10 +487,14 @@ function fmtDist(m) {
 function parseSettings(raw) {
   const v = raw || {};
   const g = v.geofence || {};
+  const dg = FINE_DINE_CONFIG.defaultGeofence || {};
+  const hasCoords = Number(g.lat) && Number(g.lng);
   const radiusKm =
     g.radiusKm != null
-      ? Math.max(0.05, Number(g.radiusKm) || 3)
-      : Math.max(0.05, (Number(g.radiusM) || 3000) / 1000);
+      ? Math.max(0.05, Number(g.radiusKm) || dg.radiusKm || 3)
+      : g.radiusM != null
+        ? Math.max(0.05, (Number(g.radiusM) || 3000) / 1000)
+        : dg.radiusKm || 3;
   return {
     name: v.name || FINE_DINE_CONFIG.brandName,
     subtitle: v.subtitle || FINE_DINE_CONFIG.brandTagline,
@@ -499,13 +503,13 @@ function parseSettings(raw) {
     offer: v.offer || "",
     soldOut: v.soldOut || {},
     geofence: {
-      enabled: g.enabled !== false,
-      lat: Number(g.lat) || 0,
-      lng: Number(g.lng) || 0,
-      address: String(g.address || v.address || "").trim(),
+      enabled: g.enabled !== undefined ? !!g.enabled : dg.enabled !== false,
+      lat: hasCoords ? Number(g.lat) : Number(dg.lat) || 0,
+      lng: hasCoords ? Number(g.lng) : Number(dg.lng) || 0,
+      address: String(g.address || v.address || dg.address || "").trim(),
       radiusKm: Math.round(radiusKm * 100) / 100,
       radiusM: Math.round(radiusKm * 1000),
-      allowTakeawayOutside: !!g.allowTakeawayOutside
+      allowTakeawayOutside: g.allowTakeawayOutside !== undefined ? !!g.allowTakeawayOutside : !!dg.allowTakeawayOutside
     }
   };
 }
@@ -604,10 +608,41 @@ function initCustomerApp() {
     if (btn) btn.addEventListener("click", checkCustomerLocation);
   }
 
+  function renderCartLocationBox() {
+    const box = $("coLocBox");
+    if (!box) return;
+    if (!requiresLocationForMode(cartMode)) {
+      box.classList.add("hidden");
+      return;
+    }
+    const g = settings.geofence;
+    const placeLabel = g.address ? esc(g.address) : esc(settings.name);
+    box.classList.remove("hidden", "ok", "warn", "bad");
+    if (locState.status === "verified") {
+      box.classList.add("ok");
+      box.innerHTML = `<span>📍 GPS verified: ${fmtDist(locState.distanceM)} from ${placeLabel} (within ${g.radiusKm} km)</span><button class="btn secondary sm" id="coLocBtn" type="button">Recheck</button>`;
+    } else if (locState.status === "outside") {
+      box.classList.add("bad");
+      box.innerHTML = `<span>📍 You are ${fmtDist(locState.distanceM)} away — ordering allowed only within ${g.radiusKm} km of ${placeLabel}</span><button class="btn sm" id="coLocBtn" type="button">Retry GPS</button>`;
+    } else if (locState.status === "checking") {
+      box.classList.add("warn");
+      box.innerHTML = `<span>📍 Checking your GPS location (within ${g.radiusKm} km required)…</span>`;
+    } else if (locState.status === "error") {
+      box.classList.add("bad");
+      box.innerHTML = `<span>📍 ${esc(locState.message)}</span><button class="btn sm" id="coLocBtn" type="button">Allow GPS</button>`;
+    } else {
+      box.classList.add("warn");
+      box.innerHTML = `<span>📍 Location required: within ${g.radiusKm} km of ${placeLabel}</span><button class="btn green sm" id="coLocBtn" type="button">Share GPS</button>`;
+    }
+    const b = $("coLocBtn");
+    if (b) b.addEventListener("click", checkCustomerLocation);
+  }
+
   function checkCustomerLocation() {
     if (!geofenceActive()) return Promise.resolve(true);
     locState = { ...locState, status: "checking" };
     renderLocationBanner();
+    renderCartLocationBox();
     return getCurrentCoords()
       .then((pos) => {
         const dist = haversineMeters(pos.lat, pos.lng, settings.geofence.lat, settings.geofence.lng);
@@ -620,11 +655,13 @@ function initCustomerApp() {
           message: ""
         };
         renderLocationBanner();
+        renderCartLocationBox();
         return inside;
       })
       .catch((err) => {
         locState = { status: "error", distanceM: null, lat: null, lng: null, message: err.message };
         renderLocationBanner();
+        renderCartLocationBox();
         return false;
       });
   }
@@ -932,7 +969,8 @@ function initCustomerApp() {
       <label class="lbl-sm">Mobile Number (for Loyalty Filter Coffee &amp; WhatsApp Bill)</label>
       <input class="field" id="coPhone" type="tel" inputmode="numeric" placeholder="10-digit mobile number" value="${esc(lastPhone)}">
       <label class="lbl-sm">Order Note (Optional)</label>
-      <input class="field" id="coNote" type="text" placeholder="Allergies, serve together, birthday note…" style="margin-bottom:4px;">
+      <input class="field" id="coNote" type="text" placeholder="Allergies, serve together, birthday note…" style="margin-bottom:8px;">
+      <div id="coLocBox" class="loc-banner hidden" style="margin-bottom:8px;"></div>
       <p class="note" id="coErr" style="color:var(--bad);font-weight:700;"></p>
       <div class="btn-row">
         <button class="btn btn-block" id="placeOrderBtn">Place Order · ${fmt(s.total)}</button>
@@ -940,6 +978,10 @@ function initCustomerApp() {
       <p class="note">Additional orders from the same table merge automatically into one combined bill.</p>`;
 
     openSheet(html);
+    renderCartLocationBox();
+    if (requiresLocationForMode(cartMode) && locState.status === "idle") {
+      checkCustomerLocation();
+    }
 
     $("sheet").querySelectorAll("[data-cinc]").forEach((b) =>
       b.addEventListener("click", () => {
