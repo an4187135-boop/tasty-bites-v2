@@ -479,9 +479,18 @@ function getCurrentCoords() {
 }
 
 /* ---------- 4. DEFAULT SETTINGS ---------- */
+function fmtDist(m) {
+  const n = Math.round(Number(m) || 0);
+  return n >= 1000 ? `${(n / 1000).toFixed(2)} km` : `${n} m`;
+}
+
 function parseSettings(raw) {
   const v = raw || {};
   const g = v.geofence || {};
+  const radiusKm =
+    g.radiusKm != null
+      ? Math.max(0.05, Number(g.radiusKm) || 3)
+      : Math.max(0.05, (Number(g.radiusM) || 3000) / 1000);
   return {
     name: v.name || FINE_DINE_CONFIG.brandName,
     subtitle: v.subtitle || FINE_DINE_CONFIG.brandTagline,
@@ -490,11 +499,13 @@ function parseSettings(raw) {
     offer: v.offer || "",
     soldOut: v.soldOut || {},
     geofence: {
-      enabled: !!g.enabled,
+      enabled: g.enabled !== false,
       lat: Number(g.lat) || 0,
       lng: Number(g.lng) || 0,
-      radiusM: Math.max(20, Number(g.radiusM) || 150),
-      allowTakeawayOutside: g.allowTakeawayOutside !== false
+      address: String(g.address || v.address || "").trim(),
+      radiusKm: Math.round(radiusKm * 100) / 100,
+      radiusM: Math.round(radiusKm * 1000),
+      allowTakeawayOutside: !!g.allowTakeawayOutside
     }
   };
 }
@@ -562,30 +573,32 @@ function initCustomerApp() {
       return;
     }
     el.classList.remove("hidden", "ok", "warn", "bad");
-    const r = settings.geofence.radiusM;
-    if (isTakeaway && settings.geofence.allowTakeawayOutside) {
+    const g = settings.geofence;
+    const rKm = g.radiusKm;
+    const addrHint = g.address ? ` (${esc(g.address)})` : "";
+    if (isTakeaway && g.allowTakeawayOutside) {
       el.classList.add("ok");
       el.innerHTML = `<span>📍 Takeaway active — order from anywhere</span>`;
       return;
     }
     if (locState.status === "verified") {
       el.classList.add("ok");
-      el.innerHTML = `<span>📍 Table location verified (${locState.distanceM}m from Fine Dine)</span><button class="btn secondary sm" id="recheckLocBtn">Recheck</button>`;
+      el.innerHTML = `<span>📍 Location verified (${fmtDist(locState.distanceM)} from ${esc(settings.name)})</span><button class="btn secondary sm" id="recheckLocBtn">Recheck</button>`;
     } else if (locState.status === "outside") {
       el.classList.add("bad");
-      const tkBtn = settings.geofence.allowTakeawayOutside
+      const tkBtn = g.allowTakeawayOutside
         ? `<a class="btn green sm" href="?table=TAKEAWAY">Takeaway</a>`
         : "";
-      el.innerHTML = `<span>📍 ${locState.distanceM}m away (within ${r}m required for table)</span><div style="display:flex;gap:6px;flex:none;">${tkBtn}<button class="btn sm" id="recheckLocBtn">Retry GPS</button></div>`;
+      el.innerHTML = `<span>📍 You are ${fmtDist(locState.distanceM)} away — ordering blocked outside ${rKm} km${addrHint}</span><div style="display:flex;gap:6px;flex:none;">${tkBtn}<button class="btn sm" id="recheckLocBtn">Retry GPS</button></div>`;
     } else if (locState.status === "checking") {
       el.classList.add("warn");
-      el.innerHTML = `<span>📍 Checking your table GPS distance…</span>`;
+      el.innerHTML = `<span>📍 Checking your GPS distance (within ${rKm} km required)…</span>`;
     } else if (locState.status === "error") {
       el.classList.add("bad");
       el.innerHTML = `<span>📍 ${esc(locState.message)}</span><button class="btn sm" id="recheckLocBtn">Allow GPS</button>`;
     } else {
       el.classList.add("warn");
-      el.innerHTML = `<span>📍 Verify you are inside Fine Dine (${r}m zone) to order</span><button class="btn green sm" id="recheckLocBtn">Verify Location</button>`;
+      el.innerHTML = `<span>📍 Verify GPS is within ${rKm} km of ${esc(settings.name)}${addrHint} to order</span><button class="btn green sm" id="recheckLocBtn">Verify Location</button>`;
     }
     const btn = $("recheckLocBtn");
     if (btn) btn.addEventListener("click", checkCustomerLocation);
@@ -635,7 +648,18 @@ function initCustomerApp() {
       wb.classList.add("hidden");
     }
     if (isValidTable) {
+      if (geofenceActive() && locState.lat && locState.lng) {
+        const dist = haversineMeters(locState.lat, locState.lng, settings.geofence.lat, settings.geofence.lng);
+        locState = {
+          ...locState,
+          status: dist <= settings.geofence.radiusM ? "verified" : "outside",
+          distanceM: dist
+        };
+      }
       renderLocationBanner();
+      if (geofenceActive() && locState.status === "idle" && requiresLocationForMode(cartMode)) {
+        checkCustomerLocation();
+      }
       renderMenu();
       renderMyOrderCard();
     }
@@ -964,11 +988,12 @@ function initCustomerApp() {
       btn.textContent = "Verifying table location…";
       const ok = await checkCustomerLocation();
       if (!ok) {
+        const g = settings.geofence;
         btn.disabled = false;
         btn.textContent = `Place Order · ${fmt(sums(lines).total)}`;
         $("coErr").textContent = locState.status === "outside"
-          ? `You are ${locState.distanceM}m away. Dine-in orders require being within ${settings.geofence.radiusM}m of Fine Dine.`
-          : locState.message || "Please allow GPS location to confirm you are at the restaurant.";
+          ? `You are ${fmtDist(locState.distanceM)} away. Orders are allowed only within ${g.radiusKm} km of ${settings.name}${g.address ? " (" + g.address + ")" : ""}.`
+          : locState.message || "Please allow GPS location to confirm you are within range.";
         return;
       }
     }
@@ -1381,8 +1406,9 @@ function initAdminApp() {
   let currentTable = null;
   let detailTipPct = 0;
   let detailSplit = 0;
-  let detailPayment = "Cash at table";
+  let detailPayment = "Cash";
   let detailWaPhone = "";
+  let billPrintedFor = null;
 
   let kdsLoaded = false;
   let kdsKnown = {};
@@ -1647,6 +1673,8 @@ function initAdminApp() {
       c.addEventListener("click", () => {
         currentTable = c.getAttribute("data-table");
         detailWaPhone = "";
+        billPrintedFor = null;
+        detailPayment = "Cash";
         renderOwner();
       })
     );
@@ -1654,6 +1682,8 @@ function initAdminApp() {
       c.addEventListener("click", () => {
         currentTable = "TAKEAWAY:" + c.getAttribute("data-tk");
         detailWaPhone = "";
+        billPrintedFor = null;
+        detailPayment = "Cash";
         renderOwner();
       })
     );
@@ -1722,12 +1752,6 @@ function initAdminApp() {
           <input class="field" id="splitInput" type="number" min="0" inputmode="numeric" placeholder="Guests count (optional)" value="${detailSplit || ""}" style="margin-bottom:0;">
         </div>
 
-        <div class="opt-group"><div class="lbl">Payment Method</div>
-          ${["Cash at table", "UPI", "Card", "Pay at counter"]
-            .map((p) => `<span class="opt-pill${detailPayment === p ? " sel" : ""}" data-pay="${esc(p)}">${esc(p)}</span>`)
-            .join("")}
-        </div>
-
         <div class="opt-group"><div class="lbl">WhatsApp Bill Number</div>
           <input class="field" id="waPhoneInput" type="tel" inputmode="numeric" placeholder="Guest 10-digit WhatsApp number" value="${esc(detailWaPhone)}" style="margin-bottom:0;">
         </div>`;
@@ -1759,18 +1783,33 @@ function initAdminApp() {
         `</div>`;
     }
 
+    const isPrinted = billPrintedFor === t;
     html += `
       <div class="btn-row">
         ${st === "placed" ? `<button class="btn" id="dAccept">Accept &amp; Cook</button>` : ""}
         ${st === "accepted" ? `<button class="btn" id="dReady">Mark Ready</button>` : ""}
         ${st !== "served" ? `<button class="btn green" id="dServe">Mark Served</button>` : ""}
-        <button class="btn green" id="dBill">Close Bill &amp; Complete</button>
         <button class="btn secondary" id="dPrint">Print Kitchen Slip</button>
-        <button class="btn secondary" id="dPrintBill">Print Bill</button>
-        <button class="btn" id="dWa">Send Bill on WhatsApp</button>
+        <button class="btn" id="dPrintBill">Print Bill</button>
+        <button class="btn secondary" id="dWa">Send Bill on WhatsApp</button>
         <button class="btn secondary" id="dCopyBill">Copy Bill Text</button>
       </div>
-      <p class="note">One kitchen slip and one merged bill for the entire table.</p>
+      ${
+        isPrinted
+          ? `<div class="card highlight-green" style="margin-top:12px;">
+              <div class="lbl" style="margin-bottom:8px;">Close Bill &amp; Complete — Payment Method</div>
+              <div class="opt-group" style="margin-top:0;">
+                ${["Cash", "UPI", "Card", "Cash at Counter"]
+                  .map((p) => `<span class="opt-pill${detailPayment === p ? " sel" : ""}" data-pay="${esc(p)}">${esc(p)}</span>`)
+                  .join("")}
+              </div>
+              <div class="btn-row">
+                <button class="btn green btn-block" id="dBill">Close Bill &amp; Complete (${esc(detailPayment)})</button>
+              </div>
+            </div>`
+          : `<p class="note">Tap <b>Print Bill</b> to print the full bill and unlock <b>Close Bill &amp; Complete</b> (Cash / UPI / Card / Cash at Counter).</p>`
+      }
+      <p class="note">Kitchen Slip prints items only; Print Bill prints the full itemized bill.</p>
       </div>`;
 
     $("ownerDetail").innerHTML = html;
@@ -1778,8 +1817,9 @@ function initAdminApp() {
       currentTable = null;
       detailTipPct = 0;
       detailSplit = 0;
-      detailPayment = "Cash at table";
+      detailPayment = "Cash";
       detailWaPhone = "";
+      billPrintedFor = null;
       renderOwner();
     });
     $("ownerDetail").querySelectorAll("[data-tip]").forEach((b) =>
@@ -1805,9 +1845,13 @@ function initAdminApp() {
     if ($("dAccept")) $("dAccept").addEventListener("click", () => updateTableStatus(t, ["placed"], "accepted"));
     if ($("dReady")) $("dReady").addEventListener("click", () => updateTableStatus(t, ["accepted"], "ready"));
     if ($("dServe")) $("dServe").addEventListener("click", () => updateTableStatus(t, ["placed", "accepted", "ready"], "served"));
-    $("dBill").addEventListener("click", () => closeBill(t, tip, grand));
+    if ($("dBill")) $("dBill").addEventListener("click", () => closeBill(t, tip, grand));
     $("dPrint").addEventListener("click", () => printSlip(t));
-    $("dPrintBill").addEventListener("click", () => printBill(t, tip, grand));
+    $("dPrintBill").addEventListener("click", () => {
+      printBill(t, tip, grand);
+      billPrintedFor = t;
+      renderDetail(t);
+    });
     $("dWa").addEventListener("click", () => sendBillWhatsApp(t, tip, grand));
     $("dCopyBill").addEventListener("click", () => copyText(billText(t, tip, grand), "Bill copied"));
     $("ownerDetail").querySelectorAll("[data-done-req]").forEach((b) =>
@@ -1924,8 +1968,9 @@ function initAdminApp() {
         currentTable = null;
         detailTipPct = 0;
         detailSplit = 0;
-        detailPayment = "Cash at table";
+        detailPayment = "Cash";
         detailWaPhone = "";
+        billPrintedFor = null;
         renderOwner();
       });
   }
@@ -1943,8 +1988,10 @@ function initAdminApp() {
         : `\nLoyalty: ${lo.stamps || 0}/${FINE_DINE_CONFIG.loyaltyTarget} orders toward Free ${FINE_DINE_CONFIG.loyaltyReward}`
       : "";
 
+    const addr = settings.geofence.address ? `${settings.geofence.address}\n` : "";
     return (
       `${settings.name}\n` +
+      addr +
       `${isTk ? "Takeaway" : "Table " + t} · ${fmtDateTime(Date.now())}\n` +
       `--------------------------\n` +
       `${lines}\n` +
@@ -1963,15 +2010,18 @@ function initAdminApp() {
     const { isTk, orders } = getOrdersForTarget(t);
     if (!orders.length) return;
     const items = mergedItems(orders);
-    const s = sums(items);
     const lines = items
       .map((it) => `<div>${esc(itemLabel(it))} x ${it.qty}${itemSub(it) ? ` (${esc(itemSub(it))})` : ""}</div>`)
+      .join("");
+    const notes = orders
+      .filter((o) => o.note)
+      .map((o) => `<div>Note: ${esc(o.note)}</div>`)
       .join("");
     $("printArea").innerHTML = `<div class="print-slip"><div style="text-align:center;font-weight:bold;font-size:16px;">${esc(
       settings.name
     )} — KITCHEN SLIP</div><div style="text-align:center;">${isTk ? "Takeaway" : "Table " + esc(t)} · ${fmtDateTime(
       Date.now()
-    )}</div><hr>${lines}<hr><div>Total ${fmt(s.total)} (incl. GST ${fmt(s.gst)})</div></div>`;
+    )}</div><hr>${lines}${notes ? `<hr>${notes}` : ""}</div>`;
     window.print();
   }
 
@@ -2112,6 +2162,9 @@ function initAdminApp() {
         const t = c.getAttribute("data-floor");
         if ((activeByTable()[t] || []).length) {
           currentTable = t;
+          detailWaPhone = "";
+          billPrintedFor = null;
+          detailPayment = "Cash";
           renderOwner();
         } else {
           showToast(`Table ${t} is currently free`);
@@ -2770,17 +2823,22 @@ function initAdminApp() {
         <button class="btn green btn-block" id="setSaveBtn">Save Branding &amp; Offer</button>
       </div>
 
-      <h2 class="section">Location Ordering (GPS Geofence)</h2>
+      <h2 class="section">Location Ordering (GPS Range)</h2>
       <div class="card highlight-orange">
         <div class="toggle-row" style="border-top:none;padding-top:0;">
-          <span><b>Verify Customer GPS for Dine-in</b><span class="sub" style="display:block;font-size:12px;color:var(--muted);">Blocks fake remote orders when enabled</span></span>
+          <span><b>Verify Customer GPS Range</b><span class="sub" style="display:block;font-size:12px;color:var(--muted);">Blocks orders outside your allowed km range</span></span>
           <input type="checkbox" id="geoEnabled"${g.enabled ? " checked" : ""} style="width:20px;height:20px;accent-color:var(--green-700);">
         </div>
         <div class="toggle-row">
-          <span>Allow Takeaway from anywhere</span>
+          <span>Allow Takeaway outside range</span>
           <input type="checkbox" id="geoTakeaway"${g.allowTakeawayOutside ? " checked" : ""} style="width:20px;height:20px;accent-color:var(--green-700);">
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+        <label class="lbl-sm" style="margin-top:10px;">Restaurant Address</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <input class="field" id="geoAddress" type="text" value="${esc(g.address)}" placeholder="e.g. 12 MG Road, Indiranagar, Bengaluru" style="margin-bottom:0;flex:1;min-width:200px;">
+          <button class="btn secondary sm" id="findGeoAddrBtn" type="button">🔍 Find GPS</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <div>
             <label class="lbl-sm">Restaurant Latitude</label>
             <input class="field" id="geoLat" type="number" step="any" value="${g.lat || ""}" placeholder="e.g. 12.9716">
@@ -2790,8 +2848,8 @@ function initAdminApp() {
             <input class="field" id="geoLng" type="number" step="any" value="${g.lng || ""}" placeholder="e.g. 77.5946">
           </div>
         </div>
-        <label class="lbl-sm">Allowed Radius (meters)</label>
-        <input class="field" id="geoRadius" type="number" min="20" value="${g.radiusM}">
+        <label class="lbl-sm">Allowed Range (km)</label>
+        <input class="field" id="geoRadiusKm" type="number" step="0.1" min="0.05" value="${g.radiusKm}">
         <div class="btn-row">
           <button class="btn secondary" id="useMyGpsBtn" type="button">📍 Use My Current GPS Location</button>
           <button class="btn" id="saveGeoBtn" type="button" style="flex:1;">Save Location Settings</button>
@@ -2820,6 +2878,32 @@ function initAdminApp() {
         .then(() => showToast("Restaurant settings saved"));
     });
 
+    $("findGeoAddrBtn").addEventListener("click", () => {
+      const q = $("geoAddress").value.trim();
+      if (!q) {
+        showToast("Enter restaurant address first");
+        return;
+      }
+      $("findGeoAddrBtn").disabled = true;
+      $("findGeoAddrBtn").textContent = "Searching…";
+      fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`)
+        .then((r) => r.json())
+        .then((list) => {
+          if (list && list[0]) {
+            $("geoLat").value = Number(list[0].lat).toFixed(6);
+            $("geoLng").value = Number(list[0].lon).toFixed(6);
+            showToast("GPS coordinates found from address");
+          } else {
+            showToast("Address not found — try Use My Current GPS Location");
+          }
+        })
+        .catch(() => showToast("Lookup failed — tap Use My Current GPS Location"))
+        .finally(() => {
+          $("findGeoAddrBtn").disabled = false;
+          $("findGeoAddrBtn").textContent = "🔍 Find GPS";
+        });
+    });
+
     $("useMyGpsBtn").addEventListener("click", () => {
       $("useMyGpsBtn").disabled = true;
       $("useMyGpsBtn").textContent = "Reading GPS…";
@@ -2840,19 +2924,22 @@ function initAdminApp() {
       const enabled = $("geoEnabled").checked;
       const lat = Number($("geoLat").value) || 0;
       const lng = Number($("geoLng").value) || 0;
+      const radiusKm = Math.round(Math.max(0.05, Number($("geoRadiusKm").value) || 3) * 100) / 100;
       if (enabled && (!lat || !lng)) {
-        showToast("Tap 'Use My Current GPS Location' or enter lat/lng first");
+        showToast("Tap 'Use My Current GPS Location', Find GPS, or enter lat/lng first");
         return;
       }
       db.ref("settings/geofence")
         .set({
           enabled,
           allowTakeawayOutside: $("geoTakeaway").checked,
+          address: $("geoAddress").value.trim(),
           lat,
           lng,
-          radiusM: Math.max(20, Number($("geoRadius").value) || 150)
+          radiusKm,
+          radiusM: Math.round(radiusKm * 1000)
         })
-        .then(() => showToast("Location geofence settings saved"))
+        .then(() => showToast("Location settings saved"))
         .catch((err) => showToast("Save failed: " + err.message));
     });
 
